@@ -1,0 +1,136 @@
+#!/usr/bin/env php
+<?php
+
+// SPDX-License-Identifier: MIT
+//
+// advanced-sitemap-php build [config] [--out <dir>] [--engine <path>]
+//
+// Loads a PHP configuration file (which returns an array, so URLs can come
+// from a database through a generator) or a JSON one, and publishes the
+// sitemaps with the engine. Exit codes: 0 published, 1 not published,
+// 2 usage error, others as the engine reports them.
+
+declare(strict_types=1);
+
+use AdvancedSitemap\Diagnostics;
+use AdvancedSitemap\Engine;
+use AdvancedSitemap\Exception\EngineException;
+
+foreach ([__DIR__ . '/../vendor/autoload.php', __DIR__ . '/../../../autoload.php'] as $autoload) {
+    if (is_file($autoload)) {
+        require $autoload;
+        break;
+    }
+}
+if (!class_exists(Engine::class)) {
+    fwrite(STDERR, "advanced-sitemap-php: cannot find the Composer autoloader\n");
+    exit(2);
+}
+
+$usage = <<<TXT
+Usage: advanced-sitemap-php build [config] [--out <dir>] [--engine <path>]
+
+  config        sitemap.config.php (returns an array) or a .json file.
+                Default: sitemap.config.php, then sitemap.config.json.
+  --out <dir>   Output directory (overrides output.directory).
+  --engine <p>  Engine executable (default: ADVANCED_SITEMAP_BIN, then PATH).
+
+TXT;
+
+$args = array_slice($argv, 1);
+if ($args === [] || in_array($args[0], ['-h', '--help', 'help'], true)) {
+    fwrite($args === [] ? STDERR : STDOUT, $usage);
+    exit($args === [] ? 2 : 0);
+}
+if (array_shift($args) !== 'build') {
+    fwrite(STDERR, $usage);
+    exit(2);
+}
+
+$config = null;
+$out = null;
+$engineBinary = null;
+while ($args !== []) {
+    $arg = array_shift($args);
+    if ($arg === '--out' || $arg === '--engine') {
+        $value = array_shift($args);
+        if ($value === null || $value === '') {
+            fwrite(STDERR, "advanced-sitemap-php: {$arg} needs a value\n");
+            exit(2);
+        }
+        $arg === '--out' ? $out = $value : $engineBinary = $value;
+    } elseif (str_starts_with($arg, '-')) {
+        fwrite(STDERR, "advanced-sitemap-php: unknown option {$arg}\n\n{$usage}");
+        exit(2);
+    } elseif ($config === null) {
+        $config = $arg;
+    } else {
+        fwrite(STDERR, "advanced-sitemap-php: only one configuration file\n");
+        exit(2);
+    }
+}
+
+if ($config === null) {
+    foreach (['sitemap.config.php', 'sitemap.config.json'] as $default) {
+        if (is_file($default)) {
+            $config = $default;
+            break;
+        }
+    }
+    if ($config === null) {
+        fwrite(STDERR, "advanced-sitemap-php: no sitemap.config.php or sitemap.config.json here\n");
+        exit(2);
+    }
+}
+if (!is_file($config)) {
+    fwrite(STDERR, "advanced-sitemap-php: {$config} does not exist\n");
+    exit(2);
+}
+
+$baseDir = dirname((string) realpath($config));
+if (str_ends_with(strtolower($config), '.php')) {
+    $document = (static fn (string $file): mixed => require $file)((string) realpath($config));
+    if (is_callable($document)) {
+        $document = $document();
+    }
+    if (!is_array($document)) {
+        fwrite(STDERR, "advanced-sitemap-php: {$config} must return an array\n");
+        exit(2);
+    }
+} else {
+    $document = (string) realpath($config);
+}
+
+try {
+    $engine = new Engine(binary: $engineBinary, baseDir: $baseDir);
+    // --out is relative to the current directory, not to the configuration.
+    if ($out !== null && preg_match('#^([A-Za-z]:[\\\\/]|[\\\\/])#', $out) !== 1) {
+        $out = getcwd() . DIRECTORY_SEPARATOR . $out;
+    }
+    $report = $engine->generate($document, $out);
+} catch (EngineException $e) {
+    fwrite(STDERR, "advanced-sitemap-php: {$e->kind}: {$e->getMessage()}\n");
+    exit($e->exitCode > 0 && $e->exitCode < 126 ? $e->exitCode : 1);
+} catch (\InvalidArgumentException | \JsonException $e) {
+    fwrite(STDERR, "advanced-sitemap-php: {$e->getMessage()}\n");
+    exit(2);
+}
+
+$counts = $report->severityCounts();
+if ($report->status() === 'published') {
+    $names = array_map(static fn (array $a): string => (string) ($a['name'] ?? ''), $report->artifacts());
+    fwrite(STDOUT, sprintf(
+        "Published %d file(s): %s\n%d error(s), %d warning(s)\n",
+        count($names),
+        implode(', ', $names),
+        $counts['error'],
+        $counts['warning'],
+    ));
+    if ($counts['error'] + $counts['warning'] > 0) {
+        fwrite(STDOUT, Diagnostics::format($report) . "\n");
+    }
+    exit(0);
+}
+
+fwrite(STDERR, 'Not published (status ' . ($report->status() ?? 'unknown') . ")\n" . Diagnostics::format($report) . "\n");
+exit(1);

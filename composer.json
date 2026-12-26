@@ -1,0 +1,33 @@
+{
+    "name": "advanced-sitemap/php-advanced-sitemap",
+    "description": "PHP SDK for the Advanced Sitemap engine: generate, validate, inspect and compare XML sitemaps.",
+    "type": "library",
+    "license": "MIT",
+    "keywords": ["sitemap", "seo", "xml", "robots.txt", "sitemap-index"],
+    "homepage": "https://github.com/advanced-sitemap/php-advanced-sitemap",
+    "authors": [{ "name": "Fordima Inc." }],
+    "support": {
+        "issues": "https://github.com/advanced-sitemap/php-advanced-sitemap/issues",
+        "source": "https://github.com/advanced-sitemap/php-advanced-sitemap"
+    },
+    "require": {
+        "php": ">=8.2",
+        "ext-json": "*"
+    },
+    "require-dev": {
+        "phpunit/phpunit": "^11.5"
+    },
+    "autoload": {
+        "psr-4": { "AdvancedSitemap\\": "src/" }
+    },
+    "autoload-dev": {
+        "psr-4": { "AdvancedSitemap\\Tests\\": "tests/" }
+    },
+    "bin": ["bin/advanced-sitemap-php"],
+    "scripts": {
+        "test": "phpunit"
+    },
+    "config": {
+        "sort-packages": true
+    }
+}
